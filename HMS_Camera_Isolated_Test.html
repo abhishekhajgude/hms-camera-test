@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080d18">
+  <title>DVVPCOE HMS - Camera Test</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; background: #080d18; color: #f8fafc;
+      font-family: Arial, sans-serif; display: flex; justify-content: center;
+    }
+    .app { width: 100%; max-width: 520px; min-height: 100vh; padding: 22px 18px 30px; display: flex; flex-direction: column; }
+    .top { display:flex; align-items:center; justify-content:space-between; margin-bottom: 26px; }
+    .close {
+      width:52px; height:52px; border:1px solid #394254; border-radius:50%;
+      color:#fff; background:#171e2c; font-size:28px; cursor:pointer;
+    }
+    .heading { text-align:center; flex:1; padding-right:52px; }
+    h1 { font-size:22px; margin:0 0 7px; }
+    .sub { color:#aab4c5; font-size:14px; }
+    .instruction { text-align:center; color:#c4ccda; line-height:1.6; margin:14px 8px 24px; }
+    .camera-shell {
+      position:relative; width:100%; aspect-ratio: 1 / 1; border-radius:28px;
+      background:#151e31; overflow:hidden; display:flex; align-items:center; justify-content:center;
+      box-shadow:0 16px 45px rgba(0,0,0,.28);
+    }
+    #reader { width:100%; height:100%; }
+    #reader video { width:100% !important; height:100% !important; object-fit:cover !important; }
+    #reader__scan_region { min-height:100% !important; }
+    #reader__dashboard, #reader__status_span, #reader img { display:none !important; }
+    .viewfinder {
+      position:absolute; width:68%; aspect-ratio:1/1; z-index:3; pointer-events:none;
+      border:1px solid rgba(255,255,255,.24); border-radius:22px;
+    }
+    .corner { position:absolute; width:42px; height:42px; border-color:#51e0aa; border-style:solid; }
+    .tl {top:-2px;left:-2px;border-width:7px 0 0 7px;border-radius:18px 0 0 0}
+    .tr {top:-2px;right:-2px;border-width:7px 7px 0 0;border-radius:0 18px 0 0}
+    .bl {bottom:-2px;left:-2px;border-width:0 0 7px 7px;border-radius:0 0 0 18px}
+    .br {bottom:-2px;right:-2px;border-width:0 7px 7px 0;border-radius:0 0 18px 0}
+    .scan-line {
+      position:absolute; left:7%; right:7%; height:2px; top:10%;
+      background:#55e6b1; box-shadow:0 0 14px 3px rgba(85,230,177,.45);
+      animation:scan 2.4s ease-in-out infinite alternate;
+    }
+    @keyframes scan { from { top:10%; } to { top:90%; } }
+    .hint { text-align:center; color:#9ca8ba; margin:24px 0; line-height:1.5; }
+    .status {
+      border:1px solid #343d4d; background:#151b29; border-radius:18px;
+      padding:16px; text-align:center; color:#d7deea; line-height:1.5; min-height:58px;
+    }
+    .actions { display:flex; gap:10px; margin-top:18px; }
+    .btn {
+      flex:1; border:1px solid #465166; border-radius:999px; padding:14px 18px;
+      color:#fff; background:#202a3b; font-weight:700; font-size:15px; cursor:pointer;
+    }
+    .btn.primary { background:#0d8f69; border-color:#0d8f69; }
+    .foot { text-align:center; color:#778398; font-size:12px; margin-top:18px; }
+    .hidden { display:none !important; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="top">
+      <button class="close" type="button" onclick="stopCamera()" aria-label="Stop camera">×</button>
+      <div class="heading">
+        <h1>HMS Camera Test</h1>
+        <div class="sub">DVVPCOE Boys Hostel</div>
+      </div>
+    </div>
+
+    <p class="instruction">Allow camera access when your browser asks. Keep a QR code inside the square to test automatic detection.</p>
+
+    <div class="camera-shell">
+      <div id="reader"></div>
+      <div class="viewfinder" id="viewfinder">
+        <i class="corner tl"></i><i class="corner tr"></i>
+        <i class="corner bl"></i><i class="corner br"></i>
+        <i class="scan-line"></i>
+      </div>
+    </div>
+
+    <p class="hint">This is an isolated camera test. It does not connect to or change your HMS records.</p>
+    <div class="status" id="status" role="status">Camera has not started yet.</div>
+    <div class="actions">
+      <button class="btn primary" id="startBtn" type="button" onclick="startCamera()">Start Camera</button>
+      <button class="btn hidden" id="stopBtn" type="button" onclick="stopCamera()">Stop Camera</button>
+    </div>
+    <div class="foot">Camera access requires HTTPS and browser permission.</div>
+  </main>
+
+  <script>
+    let scanner = null;
+    let starting = false;
+    const statusBox = document.getElementById("status");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+
+    function setStatus(message) {
+      statusBox.textContent = message;
+    }
+
+    async function startCamera() {
+      if (starting || scanner) return;
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus("Camera API is unavailable. Open this page using HTTPS in Chrome.");
+        return;
+      }
+      if (typeof Html5Qrcode === "undefined") {
+        setStatus("QR scanner library did not load. Check your internet connection and reload.");
+        return;
+      }
+
+      starting = true;
+      setStatus("Requesting camera permission...");
+      scanner = new Html5Qrcode("reader", { verbose: false });
+
+      try {
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 230, height: 230 }, aspectRatio: 1.0 },
+          function(decodedText) {
+            setStatus("SUCCESS! QR detected: " + decodedText);
+            stopCamera();
+          },
+          function() {}
+        );
+        startBtn.classList.add("hidden");
+        stopBtn.classList.remove("hidden");
+        setStatus("Camera is running. Point it at any QR code.");
+      } catch (error) {
+        scanner = null;
+        setStatus("Camera could not start: " + (error && error.message ? error.message : String(error)));
+      } finally {
+        starting = false;
+      }
+    }
+
+    async function stopCamera() {
+      const activeScanner = scanner;
+      scanner = null;
+      if (activeScanner) {
+        try {
+          if (activeScanner.isScanning) await activeScanner.stop();
+          activeScanner.clear();
+        } catch (error) {}
+      }
+      startBtn.classList.remove("hidden");
+      stopBtn.classList.add("hidden");
+    }
+  </script>
+</body>
+</html>
