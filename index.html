@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080d18">
-  <title>DVVPCOE HMS - Camera Test</title>
+  <title>DVVPCOE HMS - QR Scanner</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -64,14 +64,14 @@
 <body>
   <main class="app">
     <div class="top">
-      <button class="close" type="button" onclick="stopCamera()" aria-label="Stop camera">×</button>
+      <button class="close" type="button" onclick="closeScannerPage()" aria-label="Close scanner">×</button>
       <div class="heading">
-        <h1>HMS Camera Test</h1>
+        <h1>DVVPCOE HMS Scanner</h1>
         <div class="sub">DVVPCOE Boys Hostel</div>
       </div>
     </div>
 
-    <p class="instruction">Allow camera access when your browser asks. Keep a QR code inside the square to test automatic detection.</p>
+    <p class="instruction">Allow camera access when your browser asks. Keep the hostel QR code inside the square; it will be detected automatically.</p>
 
     <div class="camera-shell">
       <div id="reader"></div>
@@ -82,7 +82,7 @@
       </div>
     </div>
 
-    <p class="hint">This is an isolated camera test. It does not connect to or change your HMS records.</p>
+    <p class="hint">When opened from HMS, the scanned QR text is securely returned to the original HMS tab. Your HMS login session is not shared with this page.</p>
     <div class="status" id="status" role="status">Camera has not started yet.</div>
     <div class="actions">
       <button class="btn primary" id="startBtn" type="button" onclick="startCamera()">Start Camera</button>
@@ -94,12 +94,60 @@
   <script>
     let scanner = null;
     let starting = false;
+    let qrAlreadyHandled = false;
+    const pageParams = new URLSearchParams(window.location.search);
+    const hmsMode = pageParams.get("mode") === "hms";
+    const hmsRequestId = pageParams.get("requestId") || "";
+    const hmsAction = pageParams.get("action") || "Hostel action";
     const statusBox = document.getElementById("status");
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
 
+    if (hmsMode) {
+      document.querySelector("h1").textContent = hmsAction + " Scanner";
+      document.querySelector(".instruction").textContent =
+        "Scan the DVVPCOE Boys Hostel QR code for " + hmsAction + ".";
+      setTimeout(function() {
+        setStatus("Ready. Tap Start Camera to begin scanning.");
+      }, 0);
+    }
+
     function setStatus(message) {
       statusBox.textContent = message;
+    }
+
+    function sendCancelToHms() {
+      if (hmsMode && hmsRequestId && window.opener && !window.opener.closed) {
+        window.opener.postMessage({
+          type: "HMS_QR_SCAN_CANCELLED",
+          requestId: hmsRequestId
+        }, "*");
+      }
+    }
+
+    async function handleQrDetected(decodedText) {
+      if (qrAlreadyHandled) return;
+      qrAlreadyHandled = true;
+      setStatus("QR detected. Stopping camera...");
+
+      await stopCamera();
+
+      if (hmsMode && hmsRequestId && window.opener && !window.opener.closed) {
+        setStatus("QR detected. Returning to HMS...");
+        window.opener.postMessage({
+          type: "HMS_QR_SCAN_RESULT",
+          requestId: hmsRequestId,
+          decodedText: String(decodedText || "")
+        }, "*");
+
+        setTimeout(function() {
+          try { window.close(); } catch (error) {}
+        }, 700);
+      } else {
+        setStatus("QR detected: " + String(decodedText || "") +
+          "\n\nThis page was opened directly, so there is no HMS tab to return to.");
+        qrAlreadyHandled = false;
+      }
     }
 
     async function startCamera() {
@@ -122,19 +170,28 @@
           { facingMode: "environment" },
           { fps: 10, qrbox: { width: 230, height: 230 }, aspectRatio: 1.0 },
           function(decodedText) {
-            setStatus("SUCCESS! QR detected: " + decodedText);
-            stopCamera();
+            handleQrDetected(decodedText);
           },
           function() {}
         );
         startBtn.classList.add("hidden");
         stopBtn.classList.remove("hidden");
-        setStatus("Camera is running. Point it at any QR code.");
+        setStatus("Camera is running. Point it at the hostel QR code.");
       } catch (error) {
         scanner = null;
         setStatus("Camera could not start: " + (error && error.message ? error.message : String(error)));
       } finally {
         starting = false;
+      }
+    }
+
+    async function closeScannerPage() {
+      await stopCamera();
+      sendCancelToHms();
+      if (hmsMode && window.opener && !window.opener.closed) {
+        try { window.close(); } catch (error) {}
+      } else {
+        setStatus("Camera stopped.");
       }
     }
 
