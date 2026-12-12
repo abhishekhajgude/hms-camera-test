@@ -192,9 +192,16 @@
       await stopCamera();
 
       let gpsResult = { location: null, error: "" };
-      if (hmsMode && hmsAction.toLowerCase() === "attendance") {
+      const actionNeedsGps = hmsMode && ["attendance", "gate in", "gate out"]
+        .indexOf(String(hmsAction || "").trim().toLowerCase()) !== -1;
+      if (actionNeedsGps) {
         setStatus("QR detected. Requesting precise GPS location...");
         gpsResult = await acquireBestGpsLocation();
+        if (!gpsResult.location) {
+          setStatus(gpsResult.error || "GPS location is required. Please allow precise location and scan again.");
+          qrAlreadyHandled = false;
+          return;
+        }
       }
 
       if (hmsMode && hmsRequestId && window.opener && !window.opener.closed) {
