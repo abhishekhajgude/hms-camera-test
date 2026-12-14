@@ -182,6 +182,7 @@
         resolve({location:location,error:error || ""});
       }
 
+      // Use a recent cached fix immediately when available while requesting high accuracy.
       timer = setTimeout(function() {
         if (best) {
           finish({
@@ -192,7 +193,7 @@
         } else {
           finish(null,"GPS location was not received. Enable Location and allow precise location.");
         }
-      },45000);
+      },20000);
 
       watchId = navigator.geolocation.watchPosition(function(position) {
         if (finished) return;
@@ -225,7 +226,7 @@
           longitude:best.coords.longitude,
           accuracy:best.coords.accuracy
         } : null,message);
-      },{enableHighAccuracy:true,timeout:45000,maximumAge:0});
+      },{enableHighAccuracy:true,timeout:12000,maximumAge:5000});
     });
   }
 
@@ -238,7 +239,7 @@
 
     let gpsResult = {location:null,error:""};
     const needsGps = hmsMode &&
-      ["attendance","gate in","gate out"].includes(String(action).trim().toLowerCase());
+      ["attendance","gate in","gate out","leave"].includes(String(action).trim().toLowerCase());
 
     if (needsGps) {
       setStatus("Camera stopped","Getting your precise GPS location...","loading");
