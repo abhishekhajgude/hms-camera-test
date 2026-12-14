@@ -122,6 +122,9 @@
   let starting = false;
   let qrAlreadyHandled = false;
   let resultSent = false;
+  let gpsWarmupWatchId = null;
+  let gpsBestFix = null;
+  let gpsPermissionError = "";
 
   const params = new URLSearchParams(location.search);
   const hmsMode = params.get("mode") === "hms";
@@ -162,6 +165,37 @@
     }
   }
 
+  function startGpsWarmup() {
+    if (!hmsMode || !navigator.geolocation || gpsWarmupWatchId !== null) return;
+    gpsWarmupWatchId = navigator.geolocation.watchPosition(function(position) {
+      if (!position || !position.coords) return;
+      const candidate = {
+        latitude:position.coords.latitude,
+        longitude:position.coords.longitude,
+        accuracy:position.coords.accuracy,
+        capturedAt:Date.now()
+      };
+      if (!gpsBestFix || candidate.accuracy < gpsBestFix.accuracy || Date.now() - gpsBestFix.capturedAt > 15000) gpsBestFix = candidate;
+    },function(error) {
+      if (error && error.code === error.PERMISSION_DENIED) gpsPermissionError = "Location permission denied. Allow precise location for the GitHub scanner.";
+    },{enableHighAccuracy:true,timeout:9000,maximumAge:5000});
+  }
+
+  function stopGpsWarmup() {
+    if (gpsWarmupWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWarmupWatchId);
+    gpsWarmupWatchId = null;
+  }
+
+  function getWarmGpsOrAcquire() {
+    const fresh = gpsBestFix && Date.now() - gpsBestFix.capturedAt <= 15000;
+    if (fresh && Number(gpsBestFix.accuracy) <= 100) {
+      stopGpsWarmup();
+      return Promise.resolve({location:{latitude:gpsBestFix.latitude,longitude:gpsBestFix.longitude,accuracy:gpsBestFix.accuracy},error:""});
+    }
+    stopGpsWarmup();
+    return acquireBestGpsLocation();
+  }
+
   function acquireBestGpsLocation() {
     return new Promise(function(resolve) {
       if (!navigator.geolocation) {
@@ -193,7 +227,7 @@
         } else {
           finish(null,"GPS location was not received. Enable Location and allow precise location.");
         }
-      },20000);
+      },9000);
 
       watchId = navigator.geolocation.watchPosition(function(position) {
         if (finished) return;
@@ -221,12 +255,10 @@
         } else if (error && error.code === error.TIMEOUT) {
           message = "GPS timed out. Please try again.";
         }
-        finish(best ? {
-          latitude:best.coords.latitude,
-          longitude:best.coords.longitude,
-          accuracy:best.coords.accuracy
-        } : null,message);
-      },{enableHighAccuracy:true,timeout:12000,maximumAge:5000});
+        if (error && error.code === error.PERMISSION_DENIED) {
+          finish(null,message);
+        }
+      },{enableHighAccuracy:true,timeout:8000,maximumAge:5000});
     });
   }
 
@@ -243,7 +275,7 @@
 
     if (needsGps) {
       setStatus("Camera stopped","Getting your precise GPS location...","loading");
-      gpsResult = await acquireBestGpsLocation();
+      gpsResult = await getWarmGpsOrAcquire();
 
       if (!gpsResult.location) {
         setStatus("Location required",gpsResult.error || "Allow precise location and scan again.","error");
@@ -256,7 +288,7 @@
     }
 
     if (hmsMode && requestId && window.opener && !window.opener.closed) {
-      setStatus("Scan successful","Returning your verified scan to HMS...","success");
+      setStatus("QR + GPS ready","Checking hostel gate and saving your leave...","loading");
       resultSent = true;
 
       window.opener.postMessage({
@@ -266,10 +298,6 @@
         location:gpsResult.location,
         locationError:gpsResult.error
       },"*");
-
-      setTimeout(function() {
-        try { window.close(); } catch (e) {}
-      },800);
     } else {
       setStatus(
         "QR scanned successfully",
@@ -303,6 +331,7 @@
     startBtn.textContent = "Opening Camera...";
     setStatus("Opening camera","Please allow camera permission.","loading");
 
+    if (hmsMode && String(action).trim().toLowerCase() === "leave") startGpsWarmup();
     const activeScanner = new Html5Qrcode("reader",{verbose:false});
     scanner = activeScanner;
 
@@ -357,6 +386,7 @@
   }
 
   async function closeScannerPage() {
+    stopGpsWarmup();
     await stopCamera();
     notifyCancel();
     setStatus("Scanner closed","No action was submitted.","normal");
@@ -365,8 +395,27 @@
     }
   }
 
+  window.addEventListener("message",function(event) {
+    if (!hmsMode || !window.opener || event.source !== window.opener) return;
+    const data = event.data || {};
+    if (data.type !== "HMS_LEAVE_SUBMISSION_RESULT" || data.requestId !== requestId) return;
+    if (data.success) {
+      setStatus("Leave Applied",data.status === "Pending HOD" ? "Application submitted and sent to your HOD." : "Your leave has been approved successfully.","success");
+      resultSent = true;
+      setTimeout(function(){ try { window.close(); } catch(e) {} },1800);
+    } else {
+      setStatus("Verification failed",(data.message || "Leave could not be submitted.") + " Return to HMS and start a new leave request.","error");
+      resultSent = true;
+      startBtn.classList.remove("hidden");
+      startBtn.disabled = false;
+      startBtn.textContent = "Close Scanner";
+      startBtn.onclick = closeScannerPage;
+    }
+  });
+
   // Notify the original HMS page if the user closes this browser tab directly.
   window.addEventListener("pagehide",function() {
+    stopGpsWarmup();
     if (!resultSent) notifyCancel();
     const videoTracks = document.querySelectorAll("#reader video");
     videoTracks.forEach(function(video) {
