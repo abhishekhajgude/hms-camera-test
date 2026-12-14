@@ -131,6 +131,11 @@
   const requestId = params.get("requestId") || "";
   const action = params.get("action") || "Hostel action";
 
+  const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const handoffToken = hashParams.get("handoff") || params.get("handoff") || "";
+  const apiUrl = hashParams.get("api") || params.get("api") || "";
+  const attendanceMode = !!(handoffToken && apiUrl);
+
   const cameraCard = document.getElementById("cameraCard");
   const startBtn = document.getElementById("startBtn");
   const stopBtn = document.getElementById("stopBtn");
@@ -166,7 +171,7 @@
   }
 
   function startGpsWarmup() {
-    if (!hmsMode || !navigator.geolocation || gpsWarmupWatchId !== null) return;
+    if ((!hmsMode && !attendanceMode) || !navigator.geolocation || gpsWarmupWatchId !== null) return;
     gpsWarmupWatchId = navigator.geolocation.watchPosition(function(position) {
       if (!position || !position.coords) return;
       const candidate = {
@@ -270,8 +275,8 @@
     await stopCamera();
 
     let gpsResult = {location:null,error:""};
-    const needsGps = hmsMode &&
-      ["attendance","gate in","gate out","leave"].includes(String(action).trim().toLowerCase());
+    const needsGps = attendanceMode || (hmsMode &&
+      ["attendance","gate in","gate out","leave"].includes(String(action).trim().toLowerCase()));
 
     if (needsGps) {
       setStatus("Camera stopped","Getting your precise GPS location...","loading");
@@ -285,6 +290,37 @@
         startBtn.textContent = "Scan Again";
         return;
       }
+    }
+
+    if (attendanceMode) {
+      setStatus("Marking attendance","Verifying QR and location...","loading");
+      try {
+        const res = await fetch(apiUrl, {
+          method: "POST",
+          redirect: "follow",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "markAttendance",
+            handoffToken: handoffToken,
+            qrToken: String(decodedText || "").trim(),
+            latitude: gpsResult.location.latitude,
+            longitude: gpsResult.location.longitude,
+            accuracy: gpsResult.location.accuracy
+          })
+        });
+        const data = JSON.parse(await res.text());
+        if (!data.success) throw new Error(data.message || "Attendance failed.");
+        resultSent = true;
+        startBtn.classList.add("hidden");
+        setStatus("Attendance Marked", (data.message || "Present marked.") + "\nTime: " + (data.markedAt || ""), "success");
+      } catch (err) {
+        setStatus("Attendance failed", err.message || "Unable to mark attendance.", "error");
+        qrAlreadyHandled = false;
+        startBtn.classList.remove("hidden");
+        startBtn.disabled = false;
+        startBtn.textContent = "Scan Again";
+      }
+      return;
     }
 
     if (hmsMode && requestId && window.opener && !window.opener.closed) {
@@ -331,7 +367,7 @@
     startBtn.textContent = "Opening Camera...";
     setStatus("Opening camera","Please allow camera permission.","loading");
 
-    if (hmsMode && String(action).trim().toLowerCase() === "leave") startGpsWarmup();
+    if (attendanceMode || (hmsMode && String(action).trim().toLowerCase() === "leave")) startGpsWarmup();
     const activeScanner = new Html5Qrcode("reader",{verbose:false});
     scanner = activeScanner;
 
