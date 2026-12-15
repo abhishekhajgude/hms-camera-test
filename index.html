@@ -348,10 +348,10 @@
         if (!data.success) throw new Error(data.message || "Attendance failed.");
         resultSent = true;
         startBtn.classList.add("hidden");
-        setStatus("Attendance Marked", (data.message || "Present marked.") + "\nTime: " + (data.markedAt || ""), "success");
+        setStatus("Verification Successful! Your activity has been marked.", (data.message || "Verified.") + "\nTime: " + (data.markedAt || ""), "success");
         autoClose(2200);
       } catch (err) {
-        setStatus("Attendance failed", err.message || "Unable to mark attendance.", "error");
+        setStatus("Verification Unsuccessful!", err.message || "Unable to verify.", "error");
         qrAlreadyHandled = false;
         startBtn.classList.remove("hidden");
         startBtn.disabled = false;
