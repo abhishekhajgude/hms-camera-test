@@ -329,7 +329,7 @@
     }
 
     if (attendanceMode) {
-      setStatus("Marking attendance","Verifying QR and location...","loading");
+      setStatus("Please wait,","Verifying QR and location...","loading");
       try {
         const res = await fetch(apiUrl, {
           method: "POST",
